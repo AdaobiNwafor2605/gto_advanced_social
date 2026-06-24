@@ -192,6 +192,24 @@ can replace the engine (Bayesian posterior) without rebuilding the feature layer
 | 2026-06-18 | **8.1 updated:** `lag_days=7` set as working assumption pending Josh's attribution scope answer. | §8 |
 | 2026-06-18 | **Dates added** to all decisions throughout this log. | All |
 | 2026-06-24 | **`run_gate(v0_floor=)`** — optional per-client V0 floor parameter in `evaluation.py`. Defaults to module-level `V0_FLOOR` (Subway). Notebook v0.4 defines `v0_floor` in Section 2 and passes it to all gate calls; platform inclusion driven by `v0_floor` keys, not hardcoded names. | §7, §11 |
+| 2026-06-24 | **`guaranteed_outcomes_playbook_v0.1.ipynb`** — new client-general showcase notebook. Data-driven conditional branches (thin-platform, regime, SD grid, cap). Allocation before first guarantee; setup checklist for `v0_floor`/`cv_cutoffs`. v0.4 preserved as Subway audit trail. | §13.12 |
+
+---
+
+### 13.12 Guaranteed Outcomes Playbook v0.1 (2026-06-24)
+
+**Cross-ref:** §13.10 notebook portability audit, §13.11 (`v0_floor`).
+
+New notebook `notebooks/guaranteed_outcomes_playbook_v0.1.ipynb` — client-general, data-driven walkthrough:
+
+- **Branches run on data triggers:** thin platforms (`quality_score < sd_threshold`) → SD widening, diagnostics, contribution cap; REGIME events → regime validation; attribution Check 5 only if `ATTRIBUTION_WINDOWS` metadata supplied.
+- **Allocation early:** Tier 3 active-day fallback resolved before baseline guarantee; one-cell whole-period vs active-day comparison (not full bad-then-good rerun).
+- **SD calibration:** light k=3 vs k=6 check first; abbreviated grid only if blend moves ≥ 5%.
+- **Section 1 checklist:** `v0_floor`, `cv_cutoffs`, `BUDGET`, `DAYS`, events, optional planner plan/scenarios.
+- **Ends with:** visuals, risk-appetite percentile table, configurable `guarantee_pct`.
+- **`v1_pipeline v0.4.ipynb` unchanged** — Subway execution audit trail.
+
+See `docs/DECISION_LOG.md` §13.12 for full section map.
 
 ---
 

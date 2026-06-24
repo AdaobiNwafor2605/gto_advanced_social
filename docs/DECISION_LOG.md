@@ -885,3 +885,64 @@ No edits to `evaluation.py` needed.
 **Files changed:**
 - `src/evaluation.py`: `run_gate()` signature gains `v0_floor` param; docstring updated; `V0_FLOOR.get()` replaced with `floor_table.get()` (4-line change).
 - `notebooks/v1_pipeline v0.4.ipynb`: Section 2 defines `v0_floor = V0_FLOOR` (Subway default, override point for new clients). Sections 5 and 11e pass `v0_floor=v0_floor` to `run_gate()`; gate platform list driven by `v0_floor.keys()` / `[p for p in models if p in v0_floor]` instead of hardcoded platform names.
+
+---
+
+### 13.12 Guaranteed Outcomes Playbook notebook — data-driven showcase (2026-06-24)
+
+**Date:** 2026-06-24  **Cross-ref:** §13.10 Part 3 (notebook portability audit), §13.11 (`v0_floor`), §13.6 (allocation), §13.7 (contribution cap)  
+**Type:** New notebook — client-general onboarding / presentation artifact
+
+---
+
+**WHY**
+
+`v1_pipeline v0.4.ipynb` is a faithful Subway execution log: it runs every branch (Snapchat diagnostic, full SD grid, hardcoded platform names) because Subway needed them. The §13.10 portability audit flagged this as unsuitable for onboarding a new client or presenting the product generically.
+
+A separate **playbook** notebook is needed: same engine, but branches execute only when data triggers them, with a clear CPI evolution story and no platform-specific hardcodes.
+
+**WHAT WAS BUILT**
+
+New file: `notebooks/guaranteed_outcomes_playbook_v0.1.ipynb`
+
+Design decisions (locked 2026-06-24):
+
+| Decision | Choice |
+|----------|--------|
+| Narrative | Clean path — correct allocation (Tier 3 active-day fallback) before first guarantee; single comparison cell for whole-period vs active-day share (not full Section 6→9 rerun) |
+| Allocation timing | Resolve allocation in Section 5 (after model fit + quality scores), before baseline guarantee |
+| Conditional branches | `thin_platforms = [p for p, qs in quality_scores if qs.score < sd_threshold]` drives Sections 8–10 |
+| Regime validation | Section 3a runs only if `cfg.events` contains REGIME events |
+| SD calibration | Light check (k=3 vs k=6 blend CPI movement); full abbreviated grid only if movement ≥ `SD_GRID_TRIGGER_PCT` (default 5%) |
+| Thin-platform diagnostic | Generic loop over `thin_platforms` (checks 1–4 always; Check 5 attribution-window only if `ATTRIBUTION_WINDOWS` dict populated in Section 1) |
+| Contribution cap | Section 10 runs only when thin platforms exist |
+| Planner scenarios | `planner_plan` / `scenarios` optional in Section 1 (commented templates); Tier 1 > Tier 2 > Tier 3 priority |
+| Setup checklist | Section 1 surfaces `v0_floor`, `cv_cutoffs`, `BUDGET`, `DAYS`, events, attribution metadata |
+| Visuals + risk appetite | Sections 12–13 (fitted curves, guarantee bars, gate chart); Section 13 percentile sensitivity; Section 14 final `guarantee_pct` lever |
+| v0.4 preserved | `v1_pipeline v0.4.ipynb` unchanged as Subway audit trail |
+
+**Section map (playbook v0.1):**
+
+| Section | Content | Conditional? |
+|---------|---------|--------------|
+| 0–1 | Setup + client checklist | Always |
+| 2 | Load data + gate eligibility | Always |
+| 3 | Fit models | Always |
+| 3a | Regime validation | If REGIME events |
+| 4 | Quality scores + thin detection | Always |
+| 5 | Allocation (Tier 1/2/3) + helper | Always |
+| 5a | Whole-period vs active-day comparison | Always (one cell) |
+| 6 | Baseline guarantee | Always |
+| 7 | Gate V0 vs V1 | If platforms in `v0_floor` |
+| 8–8a | SD widening + light calibration | If thin platforms |
+| 9 | Thin-platform diagnostic | If thin platforms |
+| 10 | Contribution cap | If thin platforms |
+| 11 | Optional planner scenarios | If configured |
+| 12 | Visual summary | Always |
+| 13 | Risk appetite table | Always |
+| 14 | Final guarantee_pct lever | Always |
+
+**Files changed:**
+- `notebooks/guaranteed_outcomes_playbook_v0.1.ipynb` — **NEW** (39 cells).
+- `docs/DECISION_LOG.md` — this entry.
+- `docs/# MMM Guaranteed Outcomes - Decision Log.md` — change-log row + §13.12 summary.
