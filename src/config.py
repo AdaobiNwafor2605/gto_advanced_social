@@ -23,33 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
-from .events import EventMode, KnownEvent
-
-
-# ── Default Subway events ─────────────────────────────────────────────────────
-# Pause dates confirmed from data (2026-06-18): hard stop Nov 5–30 2025.
-# Using EXCLUDE mode — correct for hard-stop pauses (see events.py correction).
-#
-# Meta regime event (2026-06-22 — Task 2):
-#   Attribution window tightened for the 2026 Activation campaign (~1-day click).
-#   This credits fewer installs per £ spend vs 2025 EMC Scotland (longer window).
-#   Boundary = 2026-01-01 (confirmed from data: last 2025 row 2025-12-29,
-#   first 2026 row 2026-01-07, consistent with EMC→Activation handover).
-#   Applied to Meta only — TikTok/Snapchat had no equivalent window change.
-def subway_events() -> List[KnownEvent]:
-    return [
-        KnownEvent.pause(
-            name="nov_pause_2025",
-            start="2025-11-05",
-            end="2025-11-30",
-            mode=EventMode.EXCLUDE,
-        ),
-        KnownEvent.regime(
-            name="meta_regime_2026",
-            boundary="2026-01-01",
-            platforms=["Meta"],
-        ),
-    ]
+from .events import KnownEvent
 
 
 # ── Config dataclasses ────────────────────────────────────────────────────────
@@ -149,56 +123,7 @@ class ScoreConfig:
         return self.daily_spend() * self.spend_split.get(platform, 0.0)
 
 
-# ── Pre-built configs ─────────────────────────────────────────────────────────
-
-def subway_config() -> ClientConfig:
-    """
-    Production config for Subway paid-social (Meta, TikTok, Snapchat).
-    KPI = installs.  Events = November 2025 pause + Meta regime 2026.
-    lag_days = 0 — global default (no lag).  Per-platform lags override this.
-    platform_lag_days — per-platform attribution windows (decision 2.7, 2026-06-24):
-      Meta:     0  (1-day attribution window — installs credited same day as click;
-                    rolling lag models a delay that the measurement says isn't there)
-      TikTok:   7  (7-day-click SKAdNetwork tail; installs arrive days after spend)
-      Snapchat: 7  (same reasoning as TikTok)
-    n_bootstrap = 10,000 — raised 2026-06-22 (Task 3 Step 0) for seed stability.
-
-    sd_threshold / sd_k / sd_cap — Subway calibration (Task 3, 2026-06-22):
-      sd_k=4, sd_cap=1.5 — RECOMMENDED, AWAITING SIGN-OFF.
-      k=4 is the minimum slope at which cap=1.5 is binding for Snapchat's
-      score (0.37); k=5 or 6 are redundant at this cap for this client.
-      cap=1.5 (sd_mult 1.5×, variance 2.25×) gives meaningful conservatism
-      for a 74-day, 1-campaign-period platform without over-penalising.
-      Blended CPI at recommended values: £9.05 (with Snapchat).
-      AWAITING SIGN-OFF — do not treat as final without confirmation.
-
-    contribution_cap_threshold / contribution_cap_max_improvement (decision 8.6, 2026-06-22):
-      Asymmetric thin-platform contribution cap.  A platform with quality
-      score < 0.5 may improve the blended CPI by at most 15% vs the blend
-      without it.  Conservative influence (raising the blend) always passes.
-      contribution_cap_max_improvement=0.15 — PROVISIONAL, AWAITING SIGN-OFF.
-    """
-    return ClientConfig(
-        client_name="Subway",
-        platform_col="Tactic",
-        date_col="date",
-        spend_col="spend",
-        target_col="conversions",
-        kpi_label="installs",
-        cost_label="CPI",
-        guarantee_pct=20,
-        events=subway_events(),
-        include_dow=False,
-        lag_days=0,
-        platform_lag_days={"TikTok": 7, "Snapchat": 7},  # Meta: 0 (1-day attribution)
-        n_bootstrap=10_000,
-        sd_threshold=0.5,
-        sd_k=4.0,    # RECOMMENDED — AWAITING SIGN-OFF (see docstring)
-        sd_cap=1.5,  # RECOMMENDED — AWAITING SIGN-OFF (see docstring)
-        contribution_cap_threshold=0.5,
-        contribution_cap_max_improvement=0.15,  # PROVISIONAL — AWAITING SIGN-OFF
-    )
-
+# ── Spend-split validation ────────────────────────────────────────────────────
 
 def validate_spend_split(
     split: dict,
@@ -224,3 +149,9 @@ def validate_spend_split(
     total = sum(split.values())
     if abs(total - 1.0) > 1e-4:
         print(f"WARNING: spend split sums to {total:.4f}, not 1.0.  Check the split.")
+
+
+def subway_config() -> ClientConfig:
+    """Backward compat for v1_pipeline notebooks — use ``clients.load_client('subway')``."""
+    from clients import load_client
+    return load_client("subway").config

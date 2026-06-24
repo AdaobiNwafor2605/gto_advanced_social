@@ -77,7 +77,7 @@ performance guarantees, anchored on model output with documented overrides.
 | **6.3** | **CORRECTION: Default mode for a pause is EXCLUDE, not INDICATOR.** | The November 2025 pause is a HARD STOP (spend = £0 Nov 5–30, confirmed from data). INDICATOR requires rows in the design matrix — but zero-spend rows are already dropped by the zero-spend filter before the event handler runs. INDICATOR on a hard-stop pause has no effect. EXCLUDE is the correct and equivalent default. INDICATOR remains valid for soft-dip events (spend dips but > 0). | CORRECTION — supersedes the prior INDICATOR default |
 | 6.4 | The November pause is CONFIRMED and observed as a HARD STOP (spend = £0). The "soft dip" characterisation in prior notes was incorrect — corrected here. | Data shows Meta and TikTok both go to exactly £0 spend Nov 5–30 2025. | LOCKED — correction logged |
 | 6.5 | Event not intersecting platform data → no event column added. | Never add a dead all-zero regressor. | BUILT |
-| **6.8** | **ANSWERED (from data):** November pause dates confirmed: start 2025-11-05, end 2025-11-30. Meta and TikTok both stop. Snapchat data starts Jan 2026, so the pause doesn't intersect its data (correctly handled). | Exact dates now in `subway_events()` in `src/config.py`. Action item closed. | BUILT |
+| **6.8** | **ANSWERED (from data):** November pause dates confirmed: start 2025-11-05, end 2025-11-30. Meta and TikTok both stop. Snapchat data starts Jan 2026, so the pause doesn't intersect its data (correctly handled). | Exact dates in `clients/subway.py` (`KnownEvent` list). Action item closed. | BUILT |
 
 ---
 
@@ -309,10 +309,10 @@ Subway-specific literals in the engine files, classified:
 | `quality.py` | 47 | `installs` in docstring | Harmless — docstring only. |
 | `nb_glm.py` | 55 | `kpi_label: str = "installs"` (PlatformModel default) | **MILD LEAK** — if caller omits kpi_label, silently defaults to "installs". Overridden correctly when called via cfg. |
 | `nb_glm.py` | 78, 166 | `kpi_label: str = "installs"` (fit_platform / fit_all_platforms defaults) | Same as above — benign when caller passes cfg.kpi_label explicitly. |
-| `nb_glm.py` | 261 | `"pred_installs": pred` in predict_kpi() output | **GENUINE LEAK** — column always named "pred_installs" regardless of kpi_label. A signups client sees "pred_installs" in the output. Value is correct; name is wrong. |
-| `intervals.py` | 134 | `"pred_installs": pred_point` in bootstrap_predict() output | **GENUINE LEAK** — same as above for the interval engine. |
-| `intervals.py` | 235 | `"pred_installs_campaign": mu_pt * n_days` in campaign_bootstrap_predict() | **GENUINE LEAK** — key always "pred_installs_campaign" regardless of KPI. |
-| `intervals.py` | 291, 303 | `row["pred_installs"]` read + `"pred_installs_blended"` write in blend_guarantee() | **GENUINE LEAK** — reads and writes hardcoded "pred_installs". Currently consistent (both wrong), so no KeyError. But if the writes above are fixed first, this read breaks. |
+| `nb_glm.py` | 261 | `pred_{kpi_label}` in predict_kpi() output | **BUILT (§13.14)** — was GENUINE LEAK; fixed 2026-06-24. |
+| `intervals.py` | 134 | `pred_{kpi_label}` in bootstrap_predict() output | **BUILT (§13.14)** — was GENUINE LEAK; fixed 2026-06-24. |
+| `intervals.py` | 235 | `pred_{kpi_label}_campaign` in campaign_bootstrap_predict() | **BUILT (§13.14)** — was GENUINE LEAK; fixed 2026-06-24. |
+| `intervals.py` | 291, 303 | `pred_{kpi_label}` read + `pred_{kpi_label}_blended` write in blend_guarantee() | **BUILT (§13.14)** — was GENUINE LEAK; `kpi_label` param added; fixed 2026-06-24. |
 | `features.py` | 31, 64 | `target_col="conversions"` default, "Subway default = 7" comment | Harmless — param default overridden by caller; comment is documentation only. |
 | `nb_glm.py` | 71, 77 | `platform_col="Tactic"`, `target_col="conversions"` defaults | Harmless — always overridden by cfg at call sites. |
 | `events.py` | 11–36 | All November/Meta/2026 references | Harmless — all docstring; no code logic tied to these values. |
@@ -332,9 +332,9 @@ column names: `channel`, `session_date`, `ad_spend`, `signups` — none matching
 - Quality scores: YouTube 0.52 (passes), Pinterest 0.38 (widened 1.5×) — correct
 - Campaign guarantee ran; blended CPA = £434.78
 
-**Leaks confirmed by the synthetic test:**
-- `predict_kpi()` output column: `pred_installs` (CONFIRMED — for a signups client, value correct but name wrong)
-- `campaign_bootstrap_predict()` key: `pred_installs_campaign` (CONFIRMED — same issue)
+**Leaks confirmed by the synthetic test (2026-06-22):**
+- `predict_kpi()` output column: was `pred_installs` regardless of KPI — **fixed §13.14**
+- `campaign_bootstrap_predict()` key: was `pred_installs_campaign` — **fixed §13.14**
 - Cost columns were correctly parameterized: `guarantee_CPA_P20`, `point_CPA` (CORRECT)
 
 ---
@@ -348,18 +348,18 @@ column names: `channel`, `session_date`, `ad_spend`, `signups` — none matching
 - Spend / date / platform column names: parameterized ✓
 - Quality slope params: per-client (sd_k, sd_cap, sd_threshold) ✓
 
-**The engine has three residual leaks — ranked by severity:**
+**The engine has two residual leaks — ranked by severity (Leak 1 closed §13.14):**
 
-| Rank | Severity | Location | Item |
-|------|----------|----------|------|
-| 1 | Silent wrong output | `nb_glm.py:261`, `intervals.py:134,235,291,303` | `pred_installs` / `pred_installs_campaign` / `pred_installs_blended` hardcoded in ALL output dicts/DataFrames. Values correct; names wrong for non-install clients. A downstream cell that reads `r[f"pred_{cfg.kpi_label}_campaign"]` would get a KeyError. |
-| 2 | Silent wrong label (if forgotten) | `nb_glm.py:55,78,166` | `kpi_label="installs"` as function/dataclass default. Harmless as long as callers pass `kpi_label=cfg.kpi_label` — which the current notebook does. |
-| 3 | Silent miscalibration | `quality.py:76` | `_ACTIVE_DAYS_REF = 200` not configurable per client. Active-days sub-score is calibrated to Meta-scale (~300 days). A client where 80 active days = excellent would still score 40% on this sub-score. |
+| Rank | Severity | Location | Item | Status |
+|------|----------|----------|------|--------|
+| 1 | Silent wrong output | `nb_glm.py`, `intervals.py` | KPI prediction output keys hardcoded as `pred_installs` / `pred_installs_campaign` | **BUILT §13.14** |
+| 2 | Silent wrong label (if forgotten) | `nb_glm.py:55,78,166` | `kpi_label="installs"` as function/dataclass default. Harmless as long as callers pass `kpi_label=cfg.kpi_label` — which the current notebook does. | OPEN |
+| 3 | Silent miscalibration | `quality.py:76` | `_ACTIVE_DAYS_REF = 200` not configurable per client. Active-days sub-score is calibrated to Meta-scale (~300 days). A client where 80 active days = excellent would still score 40% on this sub-score. | OPEN |
 
-**No leak breaks the current Subway run.** All three are scope for a future de-hardcoding task.
+**No leak breaks the current Subway run.** Leaks 2–3 remain scope for a future de-hardcoding task.
 
-**Fix notes (for the future task — do NOT implement here):**
-- Leak 1: In `predict_kpi()`, replace `"pred_installs"` with `f"pred_{model.kpi_label}"`. Same in `bootstrap_predict()` (line 134) and `campaign_bootstrap_predict()` (line 235). In `blend_guarantee()`, update the read at line 291 and the write at line 303 to match — do both in the same PR or it breaks. Pass `kpi_label` into `blend_guarantee()` if needed.
+**Fix notes:**
+- ~~Leak 1~~ — **Done (§13.14).** `PlatformModel.pred_col` / `pred_campaign_key`; playbook uses `pred_{cfg.kpi_label}` and `pred_{cfg.kpi_label}_campaign`.
 - Leak 2: Change the default from `"installs"` to a sentinel like `"kpi"` so callers who forget get an obvious wrong value, not a silently plausible one.
 - Leak 3: Add `active_days_ref: int = 200` field to ClientConfig; pass it into `score_all_platforms()` / `score_platform()`. Subway keeps 200; a different client calibrates to their own scale.
 
@@ -946,3 +946,139 @@ Design decisions (locked 2026-06-24):
 - `notebooks/guaranteed_outcomes_playbook_v0.1.ipynb` — **NEW** (39 cells).
 - `docs/DECISION_LOG.md` — this entry.
 - `docs/# MMM Guaranteed Outcomes - Decision Log.md` — change-log row + §13.12 summary.
+
+---
+
+### 13.13 Client profiles package — engine/config separation (2026-06-24)
+
+**Date:** 2026-06-24  **Cross-ref:** §6.1 (general events), §13.10 (productionisation audit), §13.11 (`v0_floor`), §13.12 (playbook)  
+**Type:** Configuration architecture — client onboarding without engine edits
+
+---
+
+**WHY**
+
+§13.10–§13.12 moved client-specific values out of hardcoded notebook cells and made `run_gate(v0_floor=)` passable. A follow-on problem remained: **client identity was still split across the wrong layers.**
+
+1. **`src/config.py` held Subway- and simulated-specific functions** (`subway_events()`, `subway_config()`, `simulated_demo_events()`, `simulated_demo_config()`, `SIMULATED_V0_FLOOR`, etc.). That contradicts decision **6.1** (events are general `KnownEvent` objects, not hardcoded per client in the engine) and the §13.10 finding that *a new client should be a config entry, not a code change in `src/`.*
+
+2. **The playbook used `CLIENT_MODE` if/else branches** — separate imports, data-path switches, and duplicated setup for Subway vs simulated. This was fragile (easy to set `CLIENT_MODE` in Section 0 but forget to align Section 1) and scaled poorly (every new client would add another branch).
+
+3. **Simulated onboarding required bespoke engine code** — the user requirement was: *only add synthetic data; everything else runs from the packaged pipeline.* Events, V0 floor, column mapping, and lags for DemoCo belong with DemoCo, not as second-class citizens inside `src/config.py`.
+
+**Design principle locked:** `src/` = generic engine + `ClientConfig` dataclass. `clients/<name>.py` = one complete run profile per client. Playbook = one line to select the profile.
+
+**WHAT CHANGED**
+
+**New `clients/` package:**
+
+| File | Role |
+|------|------|
+| `clients/profile.py` | `ClientProfile` dataclass — `config`, `data_path`, `v0_floor`, `cv_cutoffs`, `budget`, `days`, `attribution_windows` |
+| `clients/__init__.py` | `load_client(name)` — imports `clients.<name>.profile` |
+| `clients/subway.py` | Subway production profile (events, columns, V0 floor, cutoffs) — **moved out of `src/config.py`** |
+| `clients/simulated.py` | DemoCo synthetic profile — events synced with data generator |
+
+**`src/config.py` stripped to generic only:**
+
+- Retains `ClientConfig`, `ScoreConfig`, `validate_spend_split()`.
+- Removed `subway_events()`, `simulated_demo_events()`, `subway_config()` body, `simulated_demo_config()`, `SIMULATED_*` constants.
+- **Backward compat:** thin `subway_config()` redirect → `load_client("subway").config` so `v1_pipeline v0.4.ipynb` and legacy callers keep working without duplicating Subway logic in `src/`.
+
+**Playbook Section 1 simplified:**
+
+```python
+CLIENT = "simulated"   # or "subway"
+client = load_client(CLIENT)
+cfg, DATA_PATH, v0_floor, cv_cutoffs, BUDGET, DAYS = ...
+```
+
+No `CLIENT_MODE`, no data-path if/else, no simulated-specific imports from `src/config.py`. Section 0 is engine imports only.
+
+**Simulated data path (data-only addition to repo):**
+
+| Asset | Role |
+|-------|------|
+| `data/simulated_demo_client.csv` | Synthetic daily CSV (`channel`, `session_date`, `ad_spend`, `installs`) |
+| `scripts/generate_simulated_client_data.py` | Regenerates CSV; event dates documented to match `clients/simulated.py` |
+| `scripts/calibrate_v0_floor.py` | Generic `--client <name>` V0 floor calibration (replaces `calibrate_simulated_v0_floor.py`) |
+| `docs/SIMULATED_CLIENT_GUIDE.md` | Onboarding steps for DemoCo dry-run |
+
+**Onboarding a new client (locked workflow):**
+
+1. Copy `clients/simulated.py` → `clients/<new_client>.py`.
+2. Edit `profile` — `ClientConfig(...)`, `events=[KnownEvent.pause(...), ...]`, `v0_floor`, `data_path`.
+3. Set `CLIENT = "<new_client>"` in playbook Section 1.
+4. Run `python scripts/calibrate_v0_floor.py --client <new_client>` to measure V0 floor if needed.
+
+No `src/` edits required.
+
+**What did NOT change:**
+
+- Gate logic, NB GLM, intervals, allocation, contribution cap — unchanged.
+- `evaluation.py::V0_FLOOR` / `CV_CUTOFFS` module defaults — still Subway fallbacks when callers omit overrides; client profiles now supply explicit values to the playbook.
+- `v1_pipeline v0.4.ipynb` — unchanged (uses `subway_config()` redirect).
+
+**Files changed:**
+- `clients/` — **NEW** (`profile.py`, `__init__.py`, `subway.py`, `simulated.py`).
+- `src/config.py` — client-specific presets removed; `subway_config()` redirect only.
+- `notebooks/guaranteed_outcomes_playbook_v0.1.ipynb` — Section 0/1 use `load_client(CLIENT)`.
+- `scripts/calibrate_v0_floor.py` — **NEW** (generic).
+- `scripts/calibrate_simulated_v0_floor.py` — **DELETED**.
+- `scripts/generate_simulated_client_data.py` — comments point to `clients/simulated.py`.
+- `docs/SIMULATED_CLIENT_GUIDE.md` — updated for profile architecture.
+- `tests/test_contribution_cap.py` — uses `load_client("subway")` instead of `subway_config()`.
+
+---
+
+### 13.14 KPI output keys parameterised — `pred_{kpi_label}` (2026-06-24)
+
+**Date:** 2026-06-24  **Cross-ref:** §5.6 (KPI parameterised), §13.10 Part A/C (Leak 1), §13.12 (playbook visuals), §13.13 (simulated client)  
+**Type:** Engine de-hardcoding — closes §13.10 Rank-1 leak
+
+---
+
+**WHY**
+
+Decision **5.6** states the KPI is parameterised throughout. The §13.10 productionisation audit identified **Rank-1 leak**: prediction output dicts/DataFrames always used hardcoded keys `pred_installs`, `pred_installs_campaign`, and `pred_installs_blended` — regardless of `model.kpi_label`.
+
+This was invisible for Subway (`kpi_label="installs"` → `pred_installs` matches). It surfaced when running the simulated client profile with a non-install KPI (`store_visits` in `clients/simulated.py`):
+
+- **Playbook Section 12** (fitted-curve visuals) correctly used `preds[f"pred_{cfg.kpi_label}"]` — the client-general pattern from §13.12.
+- **Engine** still returned `pred_installs` → **`KeyError: 'pred_store_visits'`**.
+
+Values were always correct; only the column/key names were wrong. A silent mislabel for reporting, or a hard crash for any notebook cell that followed the documented `kpi_label` convention.
+
+**Design principle:** Output keys must follow the same naming contract as cost keys (`guarantee_{cost_label}_P20`, `point_{cost_label}`), which were already parameterised.
+
+**WHAT CHANGED**
+
+**`src/nb_glm.py`**
+- Added `PlatformModel.pred_col` → `f"pred_{kpi_label}"`.
+- Added `PlatformModel.pred_campaign_key` → `f"pred_{kpi_label}_campaign"`.
+- `predict_kpi()` writes `model.pred_col` instead of `"pred_installs"`.
+
+**`src/intervals.py`**
+- `bootstrap_predict()` uses `model.pred_col`.
+- `campaign_bootstrap_predict()` uses `model.pred_campaign_key`.
+- `blend_guarantee()` gains `kpi_label: str = "installs"`; reads `pred_{kpi_label}` and writes `pred_{kpi_label}_blended`.
+
+**Backward compatibility:** When `kpi_label="installs"` (Subway), keys are unchanged (`pred_installs`, `pred_installs_campaign`). `v1_pipeline v0.4.ipynb` hardcoded references continue to work.
+
+**Playbooks updated** (`guaranteed_outcomes_playbook_v0.1.ipynb`, `guaranteed_outcomes_playbook_v0.1 - simulated.ipynb`):
+- Guarantee aggregation cells: `r['pred_installs_campaign']` → `r[f'pred_{cfg.kpi_label}_campaign']`.
+- Section 12 visuals already used `pred_{cfg.kpi_label}` — now consistent with engine.
+
+**Triggering context:** `clients/simulated.py` updated to `target_col="store_visits"`, `kpi_label="store_visits"` to prove the pipeline generalises beyond installs (§13.13 dry-run goal). CSV column must match `target_col`.
+
+**Tests:** All 112 tests pass. Default `kpi_label="installs"` in test fixtures unchanged.
+
+**Remaining §13.10 leaks (not addressed here):**
+- Rank 2: `kpi_label="installs"` default on fit functions — OPEN.
+- Rank 3: `_ACTIVE_DAYS_REF = 200` in `quality.py` — OPEN.
+
+**Files changed:**
+- `src/nb_glm.py` — `pred_col`, `pred_campaign_key`, `predict_kpi()` output.
+- `src/intervals.py` — bootstrap + blend output keys.
+- `notebooks/guaranteed_outcomes_playbook_v0.1.ipynb` — campaign pred key.
+- `notebooks/guaranteed_outcomes_playbook_v0.1 - simulated.ipynb` — same (working copy for DemoCo runs).

@@ -28,7 +28,7 @@ from src.contribution_cap import (
     ContributionCapResult,
     PlatformCapDetail,
 )
-from src.config import subway_config
+from clients import load_client
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -351,16 +351,16 @@ class TestEdgeCases:
 class TestConfigRoundTrip:
 
     def test_subway_config_has_cap_fields(self):
-        cfg = subway_config()
+        cfg = load_client("subway").config
         assert hasattr(cfg, "contribution_cap_threshold")
         assert hasattr(cfg, "contribution_cap_max_improvement")
 
     def test_subway_config_threshold_is_half(self):
-        cfg = subway_config()
+        cfg = load_client("subway").config
         assert cfg.contribution_cap_threshold == 0.5
 
     def test_subway_config_max_improvement_is_provisional(self):
-        cfg = subway_config()
+        cfg = load_client("subway").config
         assert cfg.contribution_cap_max_improvement == 0.15
 
 

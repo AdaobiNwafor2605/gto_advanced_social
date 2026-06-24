@@ -86,9 +86,9 @@ def bootstrap_predict(
     Returns
     -------
     DataFrame — one row per spend value, columns include:
-      spend, pred_installs (point), p05, p10, p20, p50, p80, p90, p95,
-      pi_includes_zero, pred_CPI_point, p_guarantee,
-      guarantee_CPI_P{guarantee_pct}.
+      spend, pred_<kpi_label> (point), p05, p10, p20, p50, p80, p90, p95,
+      pi_includes_zero, pred_<cost_label>_point, p_guarantee,
+      guarantee_<cost_label>_P{guarantee_pct}.
     """
     if rng is None:
         rng = np.random.default_rng()
@@ -138,7 +138,7 @@ def bootstrap_predict(
 
         rows.append({
             "spend":               s,
-            "pred_installs":       pred_point,
+            model.pred_col:        pred_point,
             "p05":                 float(percentiles[0]),
             "p10":                 float(percentiles[1]),
             "p20":                 float(percentiles[2]),
@@ -201,7 +201,7 @@ def campaign_bootstrap_predict(
     -------
     dict with keys:
       daily_spend, total_spend, n_days,
-      pred_installs_campaign (point estimate × n_days),
+      pred_<kpi_label>_campaign (point estimate × n_days),
       p05 … p95 (campaign totals), p_guarantee,
       guarantee_{cost_label}_P{guarantee_pct}, point_{cost_label}.
     """
@@ -246,7 +246,7 @@ def campaign_bootstrap_predict(
         "daily_spend":            daily_spend,
         "total_spend":            total_spend,
         "n_days":                 n_days,
-        "pred_installs_campaign": mu_pt * n_days,
+        model.pred_campaign_key:  mu_pt * n_days,
         "p05": float(pcts[0]), "p10": float(pcts[1]),
         "p20": p20,
         "p50": float(pcts[3]), "p80": float(pcts[4]),
@@ -262,6 +262,7 @@ def blend_guarantee(
     spend_split:      Dict[str, float],
     cost_label:       str = "CPI",
     guarantee_pct:    int = 20,
+    kpi_label:        str = "installs",
 ) -> pd.DataFrame:
     """
     Blend per-platform P20 guarantees into a single campaign-level guarantee.
@@ -290,6 +291,7 @@ def blend_guarantee(
         raise ValueError(f"Platform DataFrames have different lengths: {lengths}")
 
     n_rows = next(iter(lengths.values()))
+    pred_col = f"pred_{kpi_label}"
     rows = []
 
     for i in range(n_rows):
@@ -305,7 +307,7 @@ def blend_guarantee(
             row  = df.iloc[i]
             wt   = (s / df["spend"].iloc[i]) if df["spend"].iloc[i] > 0 else 0
             total_spend += s
-            total_pred  += row["pred_installs"] * wt
+            total_pred  += row[pred_col] * wt
             pguar        = row.get("p_guarantee", row["p20"])  # configured percentile
             if pguar > 0:
                 total_pguar += pguar * wt
@@ -317,7 +319,7 @@ def blend_guarantee(
 
         rows.append({
             "total_spend":                            total_spend,
-            "pred_installs_blended":                  total_pred,
+            f"pred_{kpi_label}_blended":              total_pred,
             "p_guarantee_installs_blended":           total_pguar,
             f"point_{cost_label}":                    point_cpi,
             f"guarantee_{cost_label}_P{guarantee_pct}": guarantee_cpi,

@@ -193,6 +193,42 @@ can replace the engine (Bayesian posterior) without rebuilding the feature layer
 | 2026-06-18 | **Dates added** to all decisions throughout this log. | All |
 | 2026-06-24 | **`run_gate(v0_floor=)`** — optional per-client V0 floor parameter in `evaluation.py`. Defaults to module-level `V0_FLOOR` (Subway). Notebook v0.4 defines `v0_floor` in Section 2 and passes it to all gate calls; platform inclusion driven by `v0_floor` keys, not hardcoded names. | §7, §11 |
 | 2026-06-24 | **`guaranteed_outcomes_playbook_v0.1.ipynb`** — new client-general showcase notebook. Data-driven conditional branches (thin-platform, regime, SD grid, cap). Allocation before first guarantee; setup checklist for `v0_floor`/`cv_cutoffs`. v0.4 preserved as Subway audit trail. | §13.12 |
+| 2026-06-24 | **`clients/` profile package** — per-client config moved out of `src/config.py` (`subway.py`, `simulated.py`). Playbook loads via `load_client(CLIENT)`; synthetic data + `calibrate_v0_floor.py --client`. Engine stays generic. | §13.13 |
+| 2026-06-24 | **KPI output keys parameterised** — `pred_{kpi_label}` / `pred_{kpi_label}_campaign` in `nb_glm.py` + `intervals.py`. Closes §13.10 Leak 1. Playbook campaign cells aligned. Triggered by simulated `store_visits` KPI KeyError in Section 12. | §13.14 |
+
+---
+
+### 13.14 KPI output keys — `pred_{kpi_label}` (2026-06-24)
+
+**Cross-ref:** §5.6, §13.10 Leak 1, §13.12 playbook visuals, §13.13 simulated profile.
+
+**Problem:** Engine always returned `pred_installs` / `pred_installs_campaign` even when `kpi_label` was e.g. `store_visits`. Playbook Section 12 used `pred_{cfg.kpi_label}` (correct per §13.12) → `KeyError` on simulated dry-run.
+
+**Why fix now:** §13.13 introduced a non-install simulated client to prove generality. Leak 1 blocked the end-to-end playbook run. Cost keys (`guarantee_CPI_P20`) were already parameterised; KPI keys were the last mismatch.
+
+**Decision:** `PlatformModel.pred_col` and `pred_campaign_key`; all predict/bootstrap/blend outputs use `f"pred_{kpi_label}"`. `blend_guarantee(kpi_label=...)`. Subway unchanged when `kpi_label="installs"`.
+
+**Files:** `src/nb_glm.py`, `src/intervals.py`, both playbook notebooks.
+
+See `docs/DECISION_LOG.md` §13.14 for full detail.
+
+---
+
+### 13.13 Client profiles package — engine/config separation (2026-06-24)
+
+**Cross-ref:** §6.1 (general events), §13.10 (productionisation audit), §13.11 (`v0_floor`), §13.12 (playbook).
+
+**Problem:** Client-specific events, V0 floors, and column mapping lived in `src/config.py` (`subway_events()`, `simulated_demo_config()`, etc.) and the playbook used `CLIENT_MODE` if/else branches. That violated the §13.10 principle that onboarding a client should not require engine edits, and it forced bespoke simulated code instead of reusing the packaged pipeline.
+
+**Decision:** Introduce `clients/<name>.py` — each exports one `ClientProfile` (`config`, `data_path`, `v0_floor`, `cv_cutoffs`, campaign defaults). `src/config.py` retains only the generic `ClientConfig` dataclass. Playbook Section 1: `CLIENT = "simulated"` → `load_client(CLIENT)`.
+
+**Why not auto-detect from client name + data path alone?** Column names, events, lags, and V0 floor cannot be inferred reliably from a CSV path. One profile name = one explicit run contract; avoids silent misconfiguration.
+
+**Simulated onboarding:** Only `data/simulated_demo_client.csv` is new data; events/V0 floor live in `clients/simulated.py`. `scripts/calibrate_v0_floor.py --client simulated` measures floor after regenerating data.
+
+**Backward compat:** `subway_config()` in `src/config.py` is a thin redirect to `load_client("subway").config` for `v1_pipeline v0.4.ipynb`.
+
+See `docs/DECISION_LOG.md` §13.13 for full file list.
 
 ---
 
@@ -205,7 +241,7 @@ New notebook `notebooks/guaranteed_outcomes_playbook_v0.1.ipynb` — client-gene
 - **Branches run on data triggers:** thin platforms (`quality_score < sd_threshold`) → SD widening, diagnostics, contribution cap; REGIME events → regime validation; attribution Check 5 only if `ATTRIBUTION_WINDOWS` metadata supplied.
 - **Allocation early:** Tier 3 active-day fallback resolved before baseline guarantee; one-cell whole-period vs active-day comparison (not full bad-then-good rerun).
 - **SD calibration:** light k=3 vs k=6 check first; abbreviated grid only if blend moves ≥ 5%.
-- **Section 1 checklist:** `v0_floor`, `cv_cutoffs`, `BUDGET`, `DAYS`, events, optional planner plan/scenarios.
+- **Section 1 checklist:** `CLIENT` profile name → `load_client()` supplies `v0_floor`, `cv_cutoffs`, `BUDGET`, `DAYS`, events, attribution metadata (§13.13).
 - **Ends with:** visuals, risk-appetite percentile table, configurable `guarantee_pct`.
 - **`v1_pipeline v0.4.ipynb` unchanged** — Subway execution audit trail.
 

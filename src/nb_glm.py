@@ -63,6 +63,16 @@ class PlatformModel:
     # event_indicators}.  0 for pause/indicator cols (predict into baseline);
     # 1 for REGIME cols (predict into go-forward regime, per Task 2 decision).
 
+    @property
+    def pred_col(self) -> str:
+        """Output column for point KPI predictions (decision 5.6)."""
+        return f"pred_{self.kpi_label}"
+
+    @property
+    def pred_campaign_key(self) -> str:
+        """Dict key for campaign-level point KPI total."""
+        return f"pred_{self.kpi_label}_campaign"
+
 
 # ── Fitting ───────────────────────────────────────────────────────────────────
 
@@ -252,7 +262,7 @@ def predict_kpi(
 
     Returns
     -------
-    DataFrame with columns: spend, ln_spend, pred_installs, pred_<cost_label>.
+    DataFrame with columns: spend, ln_spend, pred_<kpi_label>, pred_<cost_label>.
     """
     spend_arr = np.atleast_1d(np.asarray(spend, dtype=float))
     rows = []
@@ -266,7 +276,7 @@ def predict_kpi(
         rows.append({
             "spend":                    s,
             "ln_spend":                 ln_s,
-            "pred_installs":            pred,
+            model.pred_col:             pred,
             f"pred_{model.cost_label}": cpi,
         })
 
